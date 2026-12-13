@@ -1,0 +1,8 @@
+{
+  "name": "Pokédex all ",
+  "description": "Enciclopédia Pokédex completa com tabela de fraquezas de 18 tipos atualizada (Geração VI–IX), calculadora de tipo duplo e analisador de equipe.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
