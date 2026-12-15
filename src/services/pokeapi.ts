@@ -8,48 +8,16 @@ import {
 import { PokemonTypeId } from '../data/types';
 
 const POKEMON_LIST_CACHE_KEY = 'pokedex_national_index_v1';
-const POKEMON_DETAIL_CACHE_KEY = 'pokedex_details_cache_v2';
-const REGIONAL_DEX_CACHE_PREFIX = 'pokedex_regional_dex_v1_';
-const TYPE_CACHE_PREFIX = 'pokedex_type_ids_v1_';
-
-export interface RegionalPokedexOption {
-  id: string;
-  label: string;
-  apiName: string;
-}
-
-export const REGIONAL_POKEDEXES: RegionalPokedexOption[] = [
-  { id: 'national', label: 'Pokédex Nacional', apiName: 'national' },
-  { id: 'kanto', label: 'Kanto (Gen I)', apiName: 'kanto' },
-  { id: 'original-johto', label: 'Johto (Gen II)', apiName: 'original-johto' },
-  { id: 'hoenn', label: 'Hoenn (Gen III)', apiName: 'hoenn' },
-  { id: 'original-sinnoh', label: 'Sinnoh (Gen IV)', apiName: 'original-sinnoh' },
-  { id: 'original-unova', label: 'Unova (Gen V)', apiName: 'original-unova' },
-  { id: 'kalos-central', label: 'Kalos Central (Gen VI)', apiName: 'kalos-central' },
-  { id: 'kalos-coastal', label: 'Kalos Costeira (Gen VI)', apiName: 'kalos-coastal' },
-  { id: 'kalos-mountain', label: 'Kalos Montanha (Gen VI)', apiName: 'kalos-mountain' },
-  { id: 'original-alola', label: 'Alola (Gen VII)', apiName: 'original-alola' },
-  { id: 'galar', label: 'Galar (Gen VIII)', apiName: 'galar' },
-  { id: 'hisui', label: 'Hisui (Legends)', apiName: 'hisui' },
-  { id: 'paldea', label: 'Paldea (Gen IX)', apiName: 'paldea' },
-];
-
-export function getPokemonCryUrls(id: number): { latest: string; legacy: string } {
-  return {
-    latest: `https://githubusercontent.com{id}.ogg`,
-    legacy: `https://githubusercontent.com{id}.ogg`,
-  };
-}
+const POKEMON_DETAIL_CACHE_KEY = 'pokedex_details_cache_v1';
 
 const memoryDetailCache = new Map<number, PokemonEntry>();
 
+// Seed initial memory cache from curated seed entries
 for (const entry of SEED_POKEMON) {
-  memoryDetailCache.set(entry.id, {
-    ...entry,
-    cryUrl: entry.cryUrl ?? getPokemonCryUrls(entry.id).latest,
-  });
+  memoryDetailCache.set(entry.id, entry);
 }
 
+// Hydrate detail cache from localStorage safely
 try {
   const raw = localStorage.getItem(POKEMON_DETAIL_CACHE_KEY);
   if (raw) {
@@ -68,6 +36,7 @@ try {
 function persistDetailCache() {
   try {
     const obj: Record<string, PokemonEntry> = {};
+    // Store up to 250 most recent cached entries to keep localStorage fast and compact
     const entries = Array.from(memoryDetailCache.entries()).slice(-250);
     for (const [id, entry] of entries) {
       obj[String(id)] = entry;
@@ -97,7 +66,6 @@ export async function fetchNationalIndex(): Promise<PokemonEntry[]> {
             name: formatPokemonDisplayName(item.slug),
             types: [],
             generation: getGenerationById(item.id),
-            cryUrl: getPokemonCryUrls(item.id).latest,
             detailsLoaded: false,
           };
         });
@@ -108,7 +76,7 @@ export async function fetchNationalIndex(): Promise<PokemonEntry[]> {
   }
 
   try {
-    const res = await fetch('https://pokeapi.co');
+    const res = await fetch('https://pokeapi.co/api/v2/pokemon?limit=1025&offset=0');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as {
       results: Array<{ name: string; url: string }>;
@@ -137,119 +105,12 @@ export async function fetchNationalIndex(): Promise<PokemonEntry[]> {
         name: formatPokemonDisplayName(item.slug),
         types: [],
         generation: getGenerationById(item.id),
-        cryUrl: getPokemonCryUrls(item.id).latest,
         detailsLoaded: false,
       };
     });
   } catch {
+    // Graceful fallback to rich seed dataset
     return [...SEED_POKEMON];
-  }
-}
-
-const regionalDexMemoryCache = new Map<string, Map<number, number>>();
-
-/**
- * Retorna um Map<nationalId, regionalEntryNumber> para a Pokédex regional escolhida.
- */
-export async function fetchRegionalPokedexMap(
-  pokedexApiName: string
-): Promise<Map<number, number>> {
-  if (pokedexApiName === 'national') {
-    return new Map();
-  }
-
-  const memHit = regionalDexMemoryCache.get(pokedexApiName);
-  if (memHit) return memHit;
-
-  try {
-    const raw = localStorage.getItem(REGIONAL_DEX_CACHE_PREFIX + pokedexApiName);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Array<[number, number]>;
-      const map = new Map<number, number>(parsed);
-      if (map.size > 0) {
-        regionalDexMemoryCache.set(pokedexApiName, map);
-        return map;
-      }
-    }
-  } catch {
-    // Ignore storage error
-  }
-
-  try {
-    const res = await fetch(`https://pokeapi.co{pokedexApiName}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as {
-      pokemon_entries: Array<{
-        entry_number: number;
-        pokemon_species: { url: string };
-      }>;
-    };
-
-    const map = new Map<number, number>();
-    for (const item of data.pokemon_entries ?? []) {
-      const match = item.pokemon_species?.url?.match(/\/pokemon-species\/(\d+)\/?$/);
-      const nationalId = match ? Number(match[1]) : 0;
-      if (nationalId >= 1 && nationalId <= 1025) {
-        map.set(nationalId, item.entry_number);
-      }
-    }
-
-    regionalDexMemoryCache.set(pokedexApiName, map);
-    try {
-      localStorage.setItem(
-        REGIONAL_DEX_CACHE_PREFIX + pokedexApiName,
-        JSON.stringify(Array.from(map.entries()))
-      );
-    } catch {
-      // Ignore storage quota
-    }
-    return map;
-  } catch {
-    return new Map();
-  }
-}
-
-const typeIdsMemoryCache = new Map<PokemonTypeId, number[]>();
-
-export async function fetchPokemonIdsByType(typeId: PokemonTypeId): Promise<number[]> {
-  const mem = typeIdsMemoryCache.get(typeId);
-  if (mem) return mem;
-
-  try {
-    const raw = localStorage.getItem(TYPE_CACHE_PREFIX + typeId);
-    if (raw) {
-      const parsed = JSON.parse(raw) as number[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        typeIdsMemoryCache.set(typeId, parsed);
-        return parsed;
-      }
-    }
-  } catch {
-    // Ignore
-  }
-
-  try {
-    const res = await fetch(`https://pokeapi.co{typeId}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as {
-      pokemon: Array<{ pokemon: { url: string } }>;
-    };
-    const ids = (data.pokemon ?? [])
-      .map((p) => {
-        const m = p.pokemon.url.match(/\/pokemon\/(\d+)\/?$/);
-        return m ? Number(m[1]) : 0;
-      })
-      .filter((id) => id >= 1 && id <= 1025);
-
-    typeIdsMemoryCache.set(typeId, ids);
-    try {
-      localStorage.setItem(TYPE_CACHE_PREFIX + typeId, JSON.stringify(ids));
-    } catch {
-      // Ignore
-    }
-    return ids;
-  } catch {
-    return SEED_POKEMON.filter((p) => p.types.includes(typeId)).map((p) => p.id);
   }
 }
 
@@ -277,7 +138,7 @@ export async function fetchPokemonDetails(id: number, includeSpecies = false): P
 
   const task = (async (): Promise<PokemonEntry | null> => {
     try {
-      const res = await fetch(`https://pokeapi.co{id}`);
+      const res = await fetch(`https://pokeapi.co/api/v2/pokemon/${id}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
 
@@ -309,7 +170,7 @@ export async function fetchPokemonDetails(id: number, includeSpecies = false): P
 
       if (includeSpecies) {
         try {
-          const spRes = await fetch(`https://pokeapi.co{id}`);
+          const spRes = await fetch(`https://pokeapi.co/api/v2/pokemon-species/${id}`);
           if (spRes.ok) {
             const spData = await spRes.json();
             const genera = (spData.genera as Array<{ genus: string; language: { name: string } }>) ?? [];
@@ -330,8 +191,6 @@ export async function fetchPokemonDetails(id: number, includeSpecies = false): P
         }
       }
 
-      const defaultCries = getPokemonCryUrls(id);
-
       const entry: PokemonEntry = {
         id,
         slug: data.name,
@@ -345,7 +204,7 @@ export async function fetchPokemonDetails(id: number, includeSpecies = false): P
         baseStatTotal,
         genus,
         description,
-        cryUrl: data.cries?.latest ?? data.cries?.legacy ?? defaultCries.latest,
+        cryUrl: data.cries?.latest ?? data.cries?.legacy ?? undefined,
         detailsLoaded: true,
       };
 
@@ -377,6 +236,7 @@ export async function fetchPokemonBatch(
     }
   }
 
+  // Concurrency-limited batch fetch (6 at a time)
   const chunkSize = 6;
   for (let i = 0; i < toFetch.length; i += chunkSize) {
     const chunk = toFetch.slice(i, i + chunkSize);
@@ -390,4 +250,21 @@ export async function fetchPokemonBatch(
   }
 
   return results;
+}
+
+export async function fetchPokemonIdsByType(typeId: PokemonTypeId): Promise<number[]> {
+  try {
+    const res = await fetch(`https://pokeapi.co/api/v2/type/${typeId}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const list = (data.pokemon as Array<{ pokemon: { url: string } }>)
+      .map((entry) => {
+        const match = entry.pokemon.url.match(/\/pokemon\/(\d+)\/?$/);
+        return match ? Number(match[1]) : 0;
+      })
+      .filter((id) => id >= 1 && id <= 1025);
+    return Array.from(new Set(list)).sort((a, b) => a - b);
+  } catch {
+    return SEED_POKEMON.filter((p) => p.types.includes(typeId)).map((p) => p.id);
+  }
 }
