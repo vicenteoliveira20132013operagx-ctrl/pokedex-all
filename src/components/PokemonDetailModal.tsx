@@ -367,3 +367,192 @@ export function PokemonDetailModal({
                       </div>
                     )) ?? '—'}
                   </div>
+                  <div className="text-xs text-slate-500">Habilidades</div>
+                  <div className="text-xs font-medium text-slate-800 mt-0.5 space-y-0.5">
+                    {detailed.abilities?.map((ab) => (
+                      <div key={ab.name}>
+                        {ab.name}
+                        {ab.isHidden && <span className="text-slate-400"> (Oculta)</span>}
+                      </div>
+                    )) ?? '—'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Base Stats */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900">Atributos Base (Stats)</h3>
+                  {detailed.baseStatTotal !== undefined && (
+                    <span className="text-xs font-mono font-bold tabular-nums text-slate-700">
+                      Total: {detailed.baseStatTotal}
+                    </span>
+                  )}
+                </div>
+
+                {detailed.stats ? (
+                  <div className="space-y-2">
+                    {detailed.stats.map((stat) => {
+                      const pct = Math.min(100, Math.round((stat.value / 200) * 100));
+                      const barColor =
+                        stat.value >= 110
+                          ? 'bg-emerald-600'
+                          : stat.value >= 80
+                          ? 'bg-sky-600'
+                          : stat.value >= 55
+                          ? 'bg-amber-500'
+                          : 'bg-rose-500';
+                      return (
+                        <div key={stat.key} className="grid grid-cols-[84px_40px_1fr] items-center gap-3">
+                          <span className="text-xs font-medium text-slate-600">{stat.labelPt}</span>
+                          <span className="text-xs font-mono font-bold tabular-nums text-right text-slate-900">
+                            {stat.value}
+                          </span>
+                          <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${barColor}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <div key={i} className="h-4 bg-slate-100 rounded animate-pulse" />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Actions */}
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onToggleTeam(detailed)}
+                  disabled={!isInTeam && isTeamFull}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
+                    isInTeam
+                      ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                      : 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
+                  }`}
+                >
+                  {isInTeam ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Na Minha Equipe (Remover)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{isTeamFull ? 'Equipe Cheia (6/6)' : 'Adicionar à Equipe'}</span>
+                    </>
+                  )}
+                </button>
+
+                {onAnalyzePokemon && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAnalyzePokemon(detailed.id);
+                      onClose();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Analisar Fraquezas
+                  </button>
+                )}
+
+                {detailed.types.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenDualCalculator(detailed.types);
+                      onClose();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Simular Tipagem na Calculadora
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          {/* Defensive Matchups */}
+          {defense && (
+            <div className="pt-5 border-t border-slate-200 space-y-4">
+              <h3 className="text-base font-bold text-slate-900">
+                Fraquezas e Resistências Defensivas
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {defense.quadWeak.length > 0 && (
+                  <MatchupGroup
+                    title="Fraqueza Crítica (4×)"
+                    badgeClass="bg-rose-700 text-white"
+                    types={defense.quadWeak}
+                  />
+                )}
+                {defense.weak.length > 0 && (
+                  <MatchupGroup
+                    title="Fraqueza (2×)"
+                    badgeClass="bg-rose-100 text-rose-800"
+                    types={defense.weak}
+                  />
+                )}
+                {defense.resist.length > 0 && (
+                  <MatchupGroup
+                    title="Resistência (½×)"
+                    badgeClass="bg-emerald-100 text-emerald-800"
+                    types={defense.resist}
+                  />
+                )}
+                {defense.quadResist.length > 0 && (
+                  <MatchupGroup
+                    title="Resistência Dupla (¼×)"
+                    badgeClass="bg-emerald-700 text-white"
+                    types={defense.quadResist}
+                  />
+                )}
+                {defense.immune.length > 0 && (
+                  <MatchupGroup
+                    title="Imunidade (0×)"
+                    badgeClass="bg-slate-800 text-white"
+                    types={defense.immune}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MatchupGroup({
+  title,
+  badgeClass,
+  types,
+}: {
+  title: string;
+  badgeClass: string;
+  types: PokemonTypeId[];
+}) {
+  return (
+    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${badgeClass}`}>
+          {title}
+        </span>
+        <span className="font-mono text-xs font-semibold text-slate-500">{types.length}</span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {types.map((t) => (
+          <TypeBadge key={t} type={t} size="xs" />
+        ))}
+      </div>
+    </div>
+  );
+}
