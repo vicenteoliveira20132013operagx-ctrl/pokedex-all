@@ -23,7 +23,7 @@ export function PokemonArtwork({
   className = 'w-24 h-24',
 }: PokemonArtworkProps) {
   const initialStage = variant === 'official' ? 'official' : 'pixel';
-  const [stage, setStage] = useState<'pixel' | 'official' | 'fallback'>(initialStage);
+  const [stage, setStage] = useState<'pixel' | 'official' | 'official-normal' | 'fallback'>(initialStage);
 
   useEffect(() => {
     setStage(variant === 'official' ? 'official' : 'pixel');
@@ -32,7 +32,9 @@ export function PokemonArtwork({
   const src =
     stage === 'pixel'
       ? getPixelSpriteUrl(id, { shiny, back })
-      : getOfficialArtworkUrl(id, shiny);
+      : stage === 'official'
+      ? getOfficialArtworkUrl(id, shiny)
+      : getOfficialArtworkUrl(id, false);
 
   if (stage === 'fallback') {
     return (
@@ -62,11 +64,13 @@ export function PokemonArtwork({
     <div className={`${className} relative flex items-center justify-center`}>
       <img
         src={src}
-        alt={`Sprite pixel art de ${name} (${formatPokedexNumber(id)})`}
+        alt={`${shiny ? 'Sprite Shiny de ' : 'Sprite de '}${name} (${formatPokedexNumber(id)})`}
         referrerPolicy="no-referrer"
         onError={() => {
           if (stage === 'pixel') {
             setStage('official');
+          } else if (stage === 'official' && shiny) {
+            setStage('official-normal');
           } else {
             setStage('fallback');
           }
