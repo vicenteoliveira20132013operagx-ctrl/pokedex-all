@@ -1,12 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   Plus,
   Search,
-  Sparkles,
-  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -19,10 +17,7 @@ import { POKEMON_TYPES, PokemonTypeId, TYPE_MAP } from '../data/types';
 import {
   fetchPokemonBatch,
   fetchPokemonIdsByType,
-  fetchRegionalPokedexMap,
   getCachedPokemon,
-  getPokemonCryUrls,
-  REGIONAL_POKEDEXES,
 } from '../services/pokeapi';
 import { PokemonArtwork } from './PokemonArtwork';
 import { TypeBadge } from './TypeBadge';
@@ -38,7 +33,7 @@ interface PokedexExplorerProps {
   selectedTypeFilter: PokemonTypeId | 'all';
   secondaryTypeFilter: PokemonTypeId | 'all';
   onChangeTypeFilter: (primary: PokemonTypeId | 'all', secondary?: PokemonTypeId | 'all') => void;
-  onSelectPokemon: (pokemon: PokemonEntry, initialShiny?: boolean) => void;
+  onSelectPokemon: (pokemon: PokemonEntry) => void;
   teamIds: Set<number>;
   isTeamFull: boolean;
   onToggleTeam: (pokemon: PokemonEntry) => void;
@@ -64,39 +59,11 @@ export function PokedexExplorer({
 }: PokedexExplorerProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'id' | 'name'>('id');
-  const [showShiny, setShowShiny] = useState(false);
-
-  const [selectedRegionalDex, setSelectedRegionalDex] = useState<string>('national');
-  const [regionalDexMap, setRegionalDexMap] = useState<Map<number, number>>(new Map());
-  const [loadingRegionalDex, setLoadingRegionalDex] = useState(false);
-
-  const [playingCryId, setPlayingCryId] = useState<number | null>(null);
-  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const [typeMatchedIds, setTypeMatchedIds] = useState<Set<number> | null>(null);
   const [loadingTypeFilter, setLoadingTypeFilter] = useState(false);
 
   const [, setLoadedTick] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (selectedRegionalDex === 'national') {
-      setRegionalDexMap(new Map());
-      setLoadingRegionalDex(false);
-      return;
-    }
-
-    setLoadingRegionalDex(true);
-    fetchRegionalPokedexMap(selectedRegionalDex).then((map) => {
-      if (!cancelled) {
-        setRegionalDexMap(map);
-        setLoadingRegionalDex(false);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedRegionalDex]);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,64 +96,17 @@ export function PokedexExplorer({
     };
   }, [selectedTypeFilter, secondaryTypeFilter]);
 
-  function handlePlayCardCry(e: React.MouseEvent, id: number) {
-    e.stopPropagation();
-    try {
-      if (activeAudioRef.current) {
-        activeAudioRef.current.pause();
-        activeAudioRef.current = null;
-      }
-      const urls = getPokemonCryUrls(id);
-      const audio = new Audio(urls.latest);
-      audio.volume = 0.4;
-      activeAudioRef.current = audio;
-      setPlayingCryId(id);
-
-      audio.onended = () => setPlayingCryId((prev) => (prev === id ? null : prev));
-      audio.onerror = () => {
-        const fallbackAudio = new Audio(urls.legacy);
-        fallbackAudio.volume = 0.4;
-        activeAudioRef.current = fallbackAudio;
-        fallbackAudio.onended = () => setPlayingCryId((prev) => (prev === id ? null : prev));
-        fallbackAudio.onerror = () => setPlayingCryId(null);
-        void fallbackAudio.play();
-      };
-      void audio.play();
-    } catch {
-      setPlayingCryId(null);
-    }
-  }
-
-  const isRegionalMode = selectedRegionalDex !== 'national' && regionalDexMap.size > 0;
-
   const filteredList = useMemo(() => {
     const q = searchQuery.trim().toLowerCase().replace(/^#/, '');
-    const numericQuery = /^\d+$/.test(q) ? Number(q) : null;
-
     const list = allPokemon.filter((p) => {
-      if (isRegionalMode && !regionalDexMap.has(p.id)) return false;
       if (selectedGen !== 'all' && p.generation !== selectedGen) return false;
       if (typeMatchedIds !== null && !typeMatchedIds.has(p.id)) return false;
-
       if (q) {
-        const matchesName =
-          p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q);
-
-        const nationalStr = String(p.id);
-        const nationalPadded = String(p.id).padStart(4, '0');
-        const matchesNational =
-          (numericQuery !== null && p.id === numericQuery) ||
-          nationalStr === q ||
-          nationalPadded.includes(q);
-
-        const regionalNum = isRegionalMode ? regionalDexMap.get(p.id) : undefined;
-        const matchesRegional =
-          regionalNum !== undefined &&
-          ((numericQuery !== null && regionalNum === numericQuery) ||
-            String(regionalNum) === q ||
-            String(regionalNum).padStart(3, '0').includes(q));
-
-        if (!matchesName && !matchesNational && !matchesRegional) return false;
+        const idStr = String(p.id);
+        const paddedId = String(p.id).padStart(4, '0');
+        const matchesName = p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q);
+        const matchesId = idStr === q || paddedId.includes(q);
+        if (!matchesName && !matchesId) return false;
       }
       return true;
     });
@@ -194,23 +114,8 @@ export function PokedexExplorer({
     if (sortBy === 'name') {
       return [...list].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     }
-
-    if (isRegionalMode) {
-      return [...list].sort(
-        (a, b) => (regionalDexMap.get(a.id) ?? 9999) - (regionalDexMap.get(b.id) ?? 9999)
-      );
-    }
-
     return [...list].sort((a, b) => a.id - b.id);
-  }, [
-    allPokemon,
-    isRegionalMode,
-    regionalDexMap,
-    selectedGen,
-    typeMatchedIds,
-    searchQuery,
-    sortBy,
-  ]);
+  }, [allPokemon, selectedGen, typeMatchedIds, searchQuery, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filteredList.length / PAGE_SIZE));
 
@@ -221,7 +126,7 @@ export function PokedexExplorer({
   useEffect(() => {
     onChangePage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchQuery, selectedGen, selectedRegionalDex, selectedTypeFilter, secondaryTypeFilter, sortBy]);
+  }, [searchQuery, selectedGen, selectedTypeFilter, secondaryTypeFilter, sortBy]);
 
   const pageSlice = useMemo(() => {
     const safePage = Math.min(currentPage, totalPages);
@@ -250,11 +155,7 @@ export function PokedexExplorer({
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     selectedGen !== 'all' ||
-    selectedRegionalDex !== 'national' ||
     selectedTypeFilter !== 'all';
-
-  const currentRegionalLabel =
-    REGIONAL_POKEDEXES.find((r) => r.id === selectedRegionalDex)?.label ?? 'Pokédex Nacional';
 
   return (
     <section aria-labelledby="pokedex-heading" className="space-y-5">
@@ -265,38 +166,28 @@ export function PokedexExplorer({
             Enciclopédia Pokédex Nacional
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Sprites em pixel art, formas Shiny, gritos originais e numeração regional atualizada de Kanto até Paldea.
+            Sprites em pixel art, atributos base e fraquezas defensivas atualizadas de Kanto até Paldea.
           </p>
         </div>
 
-        <div className="flex items-center gap-4 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowShiny((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
-              showShiny
-                ? 'bg-amber-500 text-white border-amber-600 shadow-sm'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-            aria-pressed={showShiny}
-          >
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{showShiny ? 'Modo Shiny: ON' : 'Ver Shinys'}</span>
-          </button>
-
-          <div className="h-8 w-px bg-slate-200" aria-hidden="true" />
+        <div className="flex items-center gap-5 text-sm shrink-0">
           <div>
             <div className="text-xs text-slate-500">Encontrados</div>
             <div className="font-mono text-lg font-bold tabular-nums text-slate-900">
               {filteredList.length}
             </div>
           </div>
+          <div className="h-8 w-px bg-slate-200" aria-hidden="true" />
+          <div>
+            <div className="text-xs text-slate-500">Tipos Oficiais</div>
+            <div className="font-mono text-lg font-bold tabular-nums text-slate-900">18</div>
+          </div>
         </div>
       </div>
 
       {/* Filter Bar */}
       <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_200px_195px_170px] gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_210px_180px] gap-3">
           {/* Search Input */}
           <div className="relative">
             <Search
@@ -307,11 +198,7 @@ export function PokedexExplorer({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={
-                isRegionalMode
-                  ? `Buscar por nome ou nº de ${currentRegionalLabel} (ex: #001, 25)...`
-                  : 'Buscar por nome ou nº (ex: Charizard, #0006, 25)...'
-              }
+              placeholder="Buscar por nome ou número (ex: Charizard, #0006, Garchomp)..."
               aria-label="Buscar Pokémon por nome ou número"
               className="w-full pl-10 pr-9 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900"
             />
@@ -326,20 +213,6 @@ export function PokedexExplorer({
               </button>
             )}
           </div>
-
-          {/* Regional Pokedex Select */}
-          <select
-            value={selectedRegionalDex}
-            onChange={(e) => setSelectedRegionalDex(e.target.value)}
-            aria-label="Selecionar Pokédex de região"
-            className="px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-slate-900"
-          >
-            {REGIONAL_POKEDEXES.map((dex) => (
-              <option key={dex.id} value={dex.id}>
-                {dex.label}
-              </option>
-            ))}
-          </select>
 
           {/* Generation Select */}
           <select
@@ -365,9 +238,7 @@ export function PokedexExplorer({
             aria-label="Ordenar resultados"
             className="px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
           >
-            <option value="id">
-              {isRegionalMode ? 'Nº da Região (#)' : 'Nº Nacional (#)'}
-            </option>
+            <option value="id">Número Nacional (#)</option>
             <option value="name">Ordem Alfabética (A–Z)</option>
           </select>
         </div>
@@ -384,7 +255,6 @@ export function PokedexExplorer({
                 onClick={() => {
                   setSearchQuery('');
                   onChangeGen('all');
-                  setSelectedRegionalDex('national');
                   onChangeTypeFilter('all', 'all');
                 }}
                 className="text-xs font-semibold text-[#DC0A2D] hover:text-[#9E0620] cursor-pointer"
@@ -434,7 +304,7 @@ export function PokedexExplorer({
       </div>
 
       {/* Grid State */}
-      {indexLoading || loadingTypeFilter || loadingRegionalDex ? (
+      {indexLoading || loadingTypeFilter ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {Array.from({ length: 12 }).map((_, i) => (
             <div
@@ -451,14 +321,13 @@ export function PokedexExplorer({
         <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-3">
           <h3 className="text-base font-bold text-slate-900">Nenhum Pokémon encontrado</h3>
           <p className="text-sm text-slate-500 max-w-md mx-auto">
-            Tente ajustar o termo de busca, mudar a Pokédex regional/geração ou remover um dos filtros de tipo.
+            Tente ajustar o termo de busca, mudar a geração selecionada ou remover um dos filtros de tipo.
           </p>
           <button
             type="button"
             onClick={() => {
               setSearchQuery('');
               onChangeGen('all');
-              setSelectedRegionalDex('national');
               onChangeTypeFilter('all', 'all');
             }}
             className="inline-flex items-center px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
@@ -472,94 +341,51 @@ export function PokedexExplorer({
             {pageSlice.map((entry) => {
               const resolved = getCachedPokemon(entry.id) ?? entry;
               const inTeam = teamIds.has(resolved.id);
-              const regionalNumber = isRegionalMode ? regionalDexMap.get(resolved.id) : undefined;
-              const isPlayingCry = playingCryId === resolved.id;
 
               return (
                 <article
                   key={resolved.id}
-                  className={`bg-white border rounded-xl p-4 flex flex-col justify-between transition-colors relative group ${
-                    showShiny
-                      ? 'border-amber-200 hover:border-amber-400'
-                      : 'border-slate-200 hover:border-slate-300'
-                  }`}
+                  className="bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-4 flex flex-col justify-between transition-colors relative group"
                 >
-                  {/* Top row: Number (Regional + National) + Audio + Quick team button */}
+                  {/* Top row: Unboxed metadata + quick team button */}
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 font-mono tabular-nums min-w-0">
-                      {regionalNumber !== undefined ? (
-                        <>
-                          <span className="font-bold text-slate-900">
-                            #{String(regionalNumber).padStart(3, '0')}
-                          </span>
-                          <span className="text-[11px] text-slate-400">
-                            (Nac. {formatPokedexNumber(resolved.id)})
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span>{formatPokedexNumber(resolved.id)}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-sans truncate">
-                            {getRegionByGeneration(resolved.generation)}
-                          </span>
-                        </>
-                      )}
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500 font-mono tabular-nums">
+                      <span>{formatPokedexNumber(resolved.id)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-sans">{getRegionByGeneration(resolved.generation)}</span>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={(e) => handlePlayCardCry(e, resolved.id)}
-                        title={`Ouvir grito de ${resolved.name}`}
-                        aria-label={`Ouvir grito de ${resolved.name}`}
-                        className={`p-1.5 rounded-md border text-xs transition-colors cursor-pointer ${
-                          isPlayingCry
-                            ? 'bg-sky-600 text-white border-sky-600 animate-pulse'
-                            : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
-                        }`}
-                      >
-                        <Volume2 className="w-3.5 h-3.5" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onToggleTeam(resolved)}
-                        disabled={!inTeam && isTeamFull}
-                        title={
-                          inTeam
-                            ? 'Remover da equipe'
-                            : isTeamFull
-                            ? 'Equipe cheia (6/6)'
-                            : 'Adicionar à equipe'
-                        }
-                        className={`p-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
-                          inTeam
-                            ? 'bg-emerald-700 text-white border-emerald-700'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
-                        }`}
-                        aria-label={inTeam ? `Remover ${resolved.name} da equipe` : `Adicionar ${resolved.name} à equipe`}
-                      >
-                        {inTeam ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onToggleTeam(resolved)}
+                      disabled={!inTeam && isTeamFull}
+                      title={
+                        inTeam
+                          ? 'Remover da equipe'
+                          : isTeamFull
+                          ? 'Equipe cheia (6/6)'
+                          : 'Adicionar à equipe'
+                      }
+                      className={`p-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
+                        inTeam
+                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                      aria-label={inTeam ? `Remover ${resolved.name} da equipe` : `Adicionar ${resolved.name} à equipe`}
+                    >
+                      {inTeam ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                    </button>
                   </div>
 
-                  {/* Clickable Pixel Sprite & Title */}
+                  {/* Clickable Pixel Sprite (96x96 native 1x scale) & Title */}
                   <button
                     type="button"
-                    onClick={() => onSelectPokemon(resolved, showShiny)}
-                    className="my-2 flex flex-col items-center text-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 rounded-lg relative"
+                    onClick={() => onSelectPokemon(resolved)}
+                    className="my-2 flex flex-col items-center text-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 rounded-lg"
                   >
-                    {showShiny && (
-                      <span className="absolute top-0 right-2 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
-                        <Sparkles className="w-2.5 h-2.5" /> Shiny
-                      </span>
-                    )}
                     <PokemonArtwork
                       id={resolved.id}
                       name={resolved.name}
-                      shiny={showShiny}
                       variant="pixel"
                       className="w-24 h-24 group-hover:scale-110 transition-transform duration-150"
                     />
@@ -577,11 +403,11 @@ export function PokedexExplorer({
                         ))}
                       </div>
                     ) : (
-                      <div className="h-5 w-20 bg-slate-100 rounded animate-pulse" />
+                      <div className="h-5 w-24 bg-slate-100 rounded animate-pulse" />
                     )}
 
                     {resolved.baseStatTotal !== undefined && (
-                      <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-400">
+                      <span className="text-[11px] font-mono tabular-nums text-slate-500 shrink-0">
                         BST {resolved.baseStatTotal}
                       </span>
                     )}
@@ -593,33 +419,43 @@ export function PokedexExplorer({
 
           {/* Pagination */}
           {totalPages > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200">
-              <span className="text-xs text-slate-500">
-                Página <strong className="text-slate-900">{currentPage}</strong> de{' '}
-                <strong className="text-slate-900">{totalPages}</strong>
-              </span>
+            <nav
+              aria-label="Paginação da Pokédex"
+              className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-200"
+            >
+              <p className="text-xs text-slate-500 font-mono tabular-nums">
+                Página {currentPage} de {totalPages} · Exibindo {pageSlice.length} de {filteredList.length} Pokémon
+              </p>
 
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => onChangePage(Math.max(1, currentPage - 1))}
+                  onClick={() => {
+                    onChangePage(Math.max(1, currentPage - 1));
+                    document.getElementById('classic-pokedex-screen')?.scrollTo({ top: 0, behavior: 'smooth' });
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
                   disabled={currentPage <= 1}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                 >
-                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                   <span>Anterior</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => onChangePage(Math.min(totalPages, currentPage + 1))}
+                  onClick={() => {
+                    onChangePage(Math.min(totalPages, currentPage + 1));
+                    document.getElementById('classic-pokedex-screen')?.scrollTo({ top: 0, behavior: 'smooth' });
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
                   disabled={currentPage >= totalPages}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                 >
                   <span>Próxima</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
-            </div>
+            </nav>
           )}
         </>
       )}
